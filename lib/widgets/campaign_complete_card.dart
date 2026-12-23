@@ -8,9 +8,11 @@ class CampaignCompleteCard extends StatelessWidget {
   const CampaignCompleteCard({
     super.key,
     required this.stars,
+    required this.onReplay,
   });
 
   final int stars;
+  final VoidCallback onReplay;
 
   @override
   Widget build(BuildContext context) {
@@ -31,16 +33,16 @@ class CampaignCompleteCard extends StatelessWidget {
               Text(
                 'You traced them all',
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: palette.ink,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  color: palette.ink,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 '40 levels complete',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: palette.muted,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: palette.muted),
               ),
               const SizedBox(height: 16),
               StarRating(stars: stars, size: 32),
@@ -52,6 +54,7 @@ class CampaignCompleteCard extends StatelessWidget {
                     onPressed: () => context.go('/'),
                     child: const Text('Home'),
                   ),
+                  TextButton(onPressed: onReplay, child: const Text('Replay')),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: () => context.go('/daily'),

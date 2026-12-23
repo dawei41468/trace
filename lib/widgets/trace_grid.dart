@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,6 +30,7 @@ class _TraceGridState extends ConsumerState<TraceGrid>
     with TickerProviderStateMixin {
   GridPos? _hoveredCell;
   GridPos? _rejectCell;
+  GridPos? _lastRejectedCell;
   late final AnimationController _rejectController;
   late final AnimationController _segmentController;
   late final AnimationController _startPulseController;
@@ -43,12 +46,13 @@ class _TraceGridState extends ConsumerState<TraceGrid>
       vsync: this,
       duration: const Duration(milliseconds: 140),
     )..addListener(() => setState(() {}));
-    _startPulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )
-      ..addListener(() => setState(() {}))
-      ..repeat(reverse: true);
+    _startPulseController =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 1400),
+          )
+          ..addListener(() => setState(() {}))
+          ..repeat(reverse: true);
   }
 
   @override
@@ -59,7 +63,11 @@ class _TraceGridState extends ConsumerState<TraceGrid>
     super.dispose();
   }
 
-  GridPos? _cellAt(Offset localPosition, Size size, {bool playableOnly = true}) {
+  GridPos? _cellAt(
+    Offset localPosition,
+    Size size, {
+    bool playableOnly = true,
+  }) {
     final cellW = size.width / widget.level.cols;
     final cellH = size.height / widget.level.rows;
     final col = (localPosition.dx / cellW).floor();
@@ -79,6 +87,13 @@ class _TraceGridState extends ConsumerState<TraceGrid>
     _rejectController.forward(from: 0);
   }
 
+  void _emitReject(GridPos cell) {
+    if (_lastRejectedCell == cell) return;
+    _lastRejectedCell = cell;
+    _flashReject(cell);
+    widget.onMove?.call(MoveResult.rejected);
+  }
+
   void _handlePosition(Offset localPosition, Size size) {
     final hovered = _cellAt(localPosition, size, playableOnly: false);
     if (hovered != _hoveredCell) {
@@ -86,22 +101,25 @@ class _TraceGridState extends ConsumerState<TraceGrid>
     }
 
     final anyCell = _cellAt(localPosition, size, playableOnly: false);
-    if (anyCell != null &&
-        !widget.level.isPlayable(anyCell.row, anyCell.col)) {
-      _flashReject(anyCell);
-      widget.onMove?.call(MoveResult.rejected);
+    if (anyCell != null && !widget.level.isPlayable(anyCell.row, anyCell.col)) {
+      _emitReject(anyCell);
       return;
     }
 
     final cell = _cellAt(localPosition, size);
     if (cell == null) return;
 
-    final result =
-        ref.read(gameProvider(widget.level).notifier).handleCell(cell);
+    final result = ref
+        .read(gameProvider(widget.level).notifier)
+        .handleCell(cell);
     if (result == MoveResult.extended) {
+      _lastRejectedCell = null;
       _segmentController.forward(from: 0);
     } else if (result == MoveResult.rejected) {
-      _flashReject(cell);
+      _emitReject(cell);
+      return;
+    } else if (result == MoveResult.backtracked) {
+      _lastRejectedCell = null;
     }
     if (result != MoveResult.none) {
       widget.onMove?.call(result);
@@ -109,6 +127,7 @@ class _TraceGridState extends ConsumerState<TraceGrid>
   }
 
   void _clearHover() {
+    _lastRejectedCell = null;
     if (_hoveredCell != null) {
       setState(() => _hoveredCell = null);
     }
@@ -128,36 +147,46 @@ class _TraceGridState extends ConsumerState<TraceGrid>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final side = constraints.maxWidth;
+        final side = math.min(constraints.maxWidth, constraints.maxHeight);
         final size = Size(side, side);
 
         return Center(
           child: SizedBox(
             width: side,
             height: side,
-            child: GestureDetector(
-              onPanStart: (details) =>
-                  _handlePosition(details.localPosition, size),
-              onPanUpdate: (details) =>
-                  _handlePosition(details.localPosition, size),
-              onPanEnd: (_) => _clearHover(),
-              onPanCancel: _clearHover,
-              child: CustomPaint(
-                painter: TracePainter(
-                  level: widget.level,
-                  path: gameState.path,
-                  palette: palette,
-                  pulseScale: widget.pulseScale,
-                  hoveredCell: _hoveredCell,
-                  rejectCell: _rejectCell,
-                  rejectOpacity: 1 - _rejectController.value,
-                  segmentProgress: gameState.isWon
-                      ? 1.0
-                      : Curves.easeOut.transform(_segmentController.value),
-                  startPulse: _startPulseController.value,
-                  showStartPulse: showStartPulse,
+            child: Semantics(
+              label:
+                  'Puzzle grid, ${widget.level.rows} by ${widget.level.cols}',
+              value:
+                  '${gameState.path.length} of ${widget.level.playableCells} cells traced',
+              child: GestureDetector(
+                onTapDown: (details) =>
+                    _handlePosition(details.localPosition, size),
+                onTapUp: (_) => _clearHover(),
+                onTapCancel: _clearHover,
+                onPanStart: (details) =>
+                    _handlePosition(details.localPosition, size),
+                onPanUpdate: (details) =>
+                    _handlePosition(details.localPosition, size),
+                onPanEnd: (_) => _clearHover(),
+                onPanCancel: _clearHover,
+                child: CustomPaint(
+                  painter: TracePainter(
+                    level: widget.level,
+                    path: gameState.path,
+                    palette: palette,
+                    pulseScale: widget.pulseScale,
+                    hoveredCell: _hoveredCell,
+                    rejectCell: _rejectCell,
+                    rejectOpacity: 1 - _rejectController.value,
+                    segmentProgress: gameState.isWon
+                        ? 1.0
+                        : Curves.easeOut.transform(_segmentController.value),
+                    startPulse: _startPulseController.value,
+                    showStartPulse: showStartPulse,
+                  ),
+                  child: const SizedBox.expand(),
                 ),
-                child: const SizedBox.expand(),
               ),
             ),
           ),

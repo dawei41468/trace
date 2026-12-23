@@ -40,6 +40,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
   late final Animation<double> _pulseAnimation;
   final AudioPlayer _audioPlayer = AudioPlayer();
   bool _handledWin = false;
+  bool _ghostDemoActive = false;
+  bool _preparedVisit = false;
+  bool _syncScheduled = false;
 
   @override
   void initState() {
@@ -48,12 +51,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
       vsync: this,
       duration: const Duration(milliseconds: 650),
     );
-    _pulseAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.045), weight: 45),
-      TweenSequenceItem(tween: Tween(begin: 1.045, end: 1.0), weight: 55),
-    ]).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeOutCubic),
-    );
+    _pulseAnimation =
+        TweenSequence<double>([
+          TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.045), weight: 45),
+          TweenSequenceItem(tween: Tween(begin: 1.045, end: 1.0), weight: 55),
+        ]).animate(
+          CurvedAnimation(parent: _pulseController, curve: Curves.easeOutCubic),
+        );
     _pulseController.addListener(() {
       if (mounted) setState(() {});
     });
@@ -66,33 +70,51 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (oldWidget.levelId != widget.levelId ||
         oldWidget.isDaily != widget.isDaily) {
       _handledWin = false;
+      _ghostDemoActive = false;
+      _preparedVisit = false;
       _pulseController.reset();
       _scheduleSyncLevel();
     }
   }
 
   void _scheduleSyncLevel() {
+    if (_syncScheduled) return;
+    _syncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
       if (!mounted) return;
       _syncLevel();
     });
   }
 
-  void _syncLevel() {
-    if (widget.isDaily) return;
+  Level? _resolvedLevel() {
+    if (widget.isDaily) {
+      return ref.read(dailyLevelProvider).asData?.value;
+    }
     final progress = ref.read(progressProvider);
     final id = widget.levelId ?? progress.lastPlayed;
-    final level = levelById(id) ?? kLevels.first;
-    ref.read(progressProvider.notifier).setLastPlayed(level.id);
+    return levelById(id);
   }
 
-  Level get _activeLevel {
-    if (widget.isDaily) {
-      return ref.watch(dailyLevelProvider);
+  void _syncLevel() {
+    final level = _resolvedLevel();
+    if (level == null) return;
+
+    if (!widget.isDaily) {
+      ref.read(progressProvider.notifier).setLastPlayed(level.id);
     }
-    final progress = ref.watch(progressProvider);
-    final id = widget.levelId ?? progress.lastPlayed;
-    return levelById(id) ?? kLevels.first;
+
+    _prepareVisit(level);
+  }
+
+  void _prepareVisit(Level level) {
+    if (_preparedVisit) return;
+    _preparedVisit = true;
+    final game = ref.read(gameProvider(level));
+    if (!game.isWon) return;
+    ref.read(gameProvider(level).notifier).reset();
+    _handledWin = false;
+    _pulseController.reset();
   }
 
   @override
@@ -112,13 +134,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
     switch (result) {
       case MoveResult.extended:
         _haptic(HapticFeedback.selectionClick);
-        if (ref.read(progressProvider).soundEnabled) {
+        if (ref.read(settingsProvider).soundEnabled) {
           _audioPlayer.play(AssetSource('sounds/tap.wav'));
         }
         if (!widget.isDaily) _dismissTutorialIfNeeded();
       case MoveResult.backtracked:
         _haptic(HapticFeedback.selectionClick);
-        if (ref.read(progressProvider).soundEnabled) {
+        if (ref.read(settingsProvider).soundEnabled) {
           _audioPlayer.play(AssetSource('sounds/backtrack.wav'));
         }
         if (!widget.isDaily) _dismissTutorialIfNeeded();
@@ -136,6 +158,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   Future<void> _confirmReset() async {
+    final level = _resolvedLevel();
+    if (level == null) return;
     final palette = context.trace;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -155,8 +179,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
       ),
     );
     if (confirmed == true && mounted) {
-      ref.read(gameProvider(_activeLevel).notifier).reset();
+      _replay(level);
     }
+  }
+
+  void _replay(Level level) {
+    ref.read(gameProvider(level).notifier).reset();
+    _handledWin = false;
+    _pulseController.reset();
   }
 
   Future<void> _copyDailyResult(int stars) async {
@@ -198,8 +228,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
     await _pulseController.forward(from: 0);
     _haptic(HapticFeedback.mediumImpact);
 
-    final progress = ref.read(progressProvider);
-    if (progress.soundEnabled) {
+    final settings = ref.read(settingsProvider);
+    if (settings.soundEnabled) {
       await _audioPlayer.play(AssetSource('sounds/solve.wav'));
     }
 
@@ -209,23 +239,49 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (nextId <= kLevels.length) {
       await ref.read(progressProvider.notifier).unlockThrough(nextId);
     }
+  }
 
-    if (!mounted) return;
-    final delayMs = _isWorldEnd(level.id) ? 3200 : 2200;
-    await Future<void>.delayed(Duration(milliseconds: delayMs));
-
-    if (!mounted) return;
-    if (nextId <= kLevels.length) {
-      context.go('/play?level=$nextId');
-    }
+  void _startGhostDemoIfNeeded() {
+    if (_ghostDemoActive) return;
+    _ghostDemoActive = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(settingsProvider.notifier).markGhostDemoSeen();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isDaily) {
+      final daily = ref.watch(dailyLevelProvider);
+      return daily.when(
+        loading: () =>
+            const Scaffold(body: Center(child: CircularProgressIndicator())),
+        error: (error, _) => Scaffold(
+          body: Center(child: Text('Could not load today’s puzzle')),
+        ),
+        data: (level) {
+          if (!_preparedVisit) {
+            _scheduleSyncLevel();
+          }
+          return _buildGame(level);
+        },
+      );
+    }
+
+    final progress = ref.watch(progressProvider);
+    final id = widget.levelId ?? progress.lastPlayed;
+    final level = levelById(id);
+    if (level == null) {
+      return const Scaffold(body: Center(child: Text('Level not found')));
+    }
+    return _buildGame(level);
+  }
+
+  Widget _buildGame(Level level) {
     final progress = ref.watch(progressProvider);
     final settings = ref.watch(settingsProvider);
     final palette = context.trace;
-    final level = _activeLevel;
     final gameState = ref.watch(gameProvider(level));
     final today = ref.watch(todayDateProvider);
 
@@ -235,19 +291,25 @@ class _GameScreenState extends ConsumerState<GameScreen>
       }
     });
 
-    final showTutorial = !widget.isDaily &&
+    final showTutorial =
+        !widget.isDaily &&
         level.id == 1 &&
         !progress.tutorialDismissed &&
         !gameState.isWon;
 
-    final showGhostDemo = !widget.isDaily &&
+    final canShowGhostDemo =
+        !widget.isDaily &&
         level.id == 1 &&
         !settings.ghostDemoSeen &&
         gameState.path.isEmpty &&
         !gameState.isWon;
+    if (canShowGhostDemo) {
+      _startGhostDemoIfNeeded();
+    }
+    final showGhostDemo =
+        _ghostDemoActive && gameState.path.isEmpty && !gameState.isWon;
 
-    final headerTitle =
-        widget.isDaily ? 'Daily Puzzle' : 'Level ${level.id}';
+    final headerTitle = widget.isDaily ? 'Daily Puzzle' : 'Level ${level.id}';
 
     final headerSubtitle = widget.isDaily ? formatDailyDate(today) : null;
 
@@ -257,11 +319,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     final isCampaignFinale =
         !widget.isDaily && level.id == kLevels.length && gameState.isWon;
-    final worldMessage =
-        gameState.isWon ? _worldCompleteMessage(level.id) : null;
+    final worldMessage = gameState.isWon
+        ? _worldCompleteMessage(level.id)
+        : null;
 
     final moveCount = gameState.path.length;
     final totalCells = level.playableCells;
+    final nextLevelId = level.id + 1;
+    final canAdvance =
+        !widget.isDaily &&
+        gameState.isWon &&
+        nextLevelId <= kLevels.length &&
+        progress.isUnlocked(nextLevelId);
 
     return Scaffold(
       body: SafeArea(
@@ -288,18 +357,17 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         Text(
                           headerTitle,
                           textAlign: TextAlign.center,
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: palette.ink,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: palette.ink,
+                                fontWeight: FontWeight.w500,
+                              ),
                         ),
                         if (headerSubtitle != null)
                           Text(
                             headerSubtitle,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: palette.muted,
-                                ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: palette.muted),
                           ),
                         if (bestStars > 0 && !gameState.isWon)
                           StarRating(stars: bestStars, size: 14),
@@ -309,15 +377,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   const StarHintButton(),
                   IconButton(
                     icon: Icon(
-                      progress.soundEnabled
+                      settings.soundEnabled
                           ? Icons.volume_up_rounded
                           : Icons.volume_off_rounded,
                     ),
                     tooltip: 'Sound',
                     onPressed: () {
                       ref
-                          .read(progressProvider.notifier)
-                          .setSoundEnabled(!progress.soundEnabled);
+                          .read(settingsProvider.notifier)
+                          .setSoundEnabled(!settings.soundEnabled);
                     },
                   ),
                 ],
@@ -329,9 +397,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 child: Text(
                   '$moveCount / $totalCells cells',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: palette.muted,
-                        fontWeight: FontWeight.w500,
-                      ),
+                    color: palette.muted,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             if (showTutorial) ...[
@@ -356,16 +424,21 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     if (showGhostDemo)
                       GhostDemoOverlay(
                         level: level,
-                        onFinished: () => ref
-                            .read(settingsProvider.notifier)
-                            .markGhostDemoSeen(),
+                        onFinished: () {
+                          if (mounted) {
+                            setState(() => _ghostDemoActive = false);
+                          }
+                        },
                       ),
                   ],
                 ),
               ),
             ),
             if (gameState.isWon && isCampaignFinale)
-              CampaignCompleteCard(stars: gameState.starsEarned)
+              CampaignCompleteCard(
+                stars: gameState.starsEarned,
+                onReplay: () => _replay(level),
+              )
             else if (gameState.isWon)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -373,18 +446,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   children: [
                     Text(
                       _winMessage(level),
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            color: palette.accent,
-                          ),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyLarge?.copyWith(color: palette.accent),
                     ),
                     if (worldMessage != null) ...[
                       const SizedBox(height: 4),
                       Text(
                         worldMessage,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              color: palette.ink,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          color: palette.ink,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 8),
@@ -393,30 +466,42 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 ),
               ),
             const SizedBox(height: 16),
-            if (!isCampaignFinale)
+            if (!gameState.isWon)
               GameControls(
-                enabled: !gameState.isWon,
+                enabled: true,
                 onUndo: () {
                   ref.read(gameProvider(level).notifier).undo();
                   if (!widget.isDaily) _dismissTutorialIfNeeded();
                 },
                 onReset: _confirmReset,
               ),
-            if (gameState.isWon && widget.isDaily)
+            if (gameState.isWon && !isCampaignFinale)
               Padding(
                 padding: const EdgeInsets.only(top: 8, bottom: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
                   children: [
                     TextButton(
                       onPressed: () => context.go('/'),
                       child: const Text('Home'),
                     ),
-                    TextButton.icon(
-                      onPressed: () => _copyDailyResult(gameState.starsEarned),
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('Copy result'),
+                    TextButton(
+                      onPressed: () => _replay(level),
+                      child: const Text('Replay'),
                     ),
+                    if (canAdvance)
+                      TextButton(
+                        onPressed: () => context.go('/play?level=$nextLevelId'),
+                        child: const Text('Next level'),
+                      ),
+                    if (widget.isDaily)
+                      TextButton.icon(
+                        onPressed: () =>
+                            _copyDailyResult(gameState.starsEarned),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        label: const Text('Copy result'),
+                      ),
                   ],
                 ),
               ),

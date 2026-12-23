@@ -6,12 +6,7 @@ import 'package:trace/models/stars.dart';
 import 'package:trace/providers/game_provider.dart';
 
 void main() {
-  const level = Level(
-    id: 99,
-    rows: 3,
-    cols: 3,
-    start: GridPos(0, 0),
-  );
+  const level = Level(id: 99, rows: 3, cols: 3, start: GridPos(0, 0));
 
   test('rejects non-adjacent and revisit moves', () {
     final notifier = GameNotifier(GameState.initial(level));
@@ -87,6 +82,33 @@ void main() {
     notifier.reset();
     expect(notifier.state.path, isEmpty);
     expect(notifier.state.undoCount, 0);
+  });
+
+  test('reset after a win starts a new attempt', () {
+    final notifier = GameNotifier(GameState.initial(level));
+    const snake = <GridPos>[
+      GridPos(0, 0),
+      GridPos(0, 1),
+      GridPos(0, 2),
+      GridPos(1, 2),
+      GridPos(1, 1),
+      GridPos(1, 0),
+      GridPos(2, 0),
+      GridPos(2, 1),
+      GridPos(2, 2),
+    ];
+
+    for (final cell in snake) {
+      notifier.handleCell(cell);
+    }
+    expect(notifier.state.isWon, isTrue);
+
+    notifier.reset();
+    expect(notifier.state.isWon, isFalse);
+    expect(notifier.state.path, isEmpty);
+    expect(notifier.state.undoCount, 0);
+    expect(notifier.state.backtrackCount, 0);
+    expect(notifier.state.starsEarned, 0);
   });
 
   test('calculateStars awards three stars for a clean solve', () {
