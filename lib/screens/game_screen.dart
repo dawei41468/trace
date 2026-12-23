@@ -285,6 +285,17 @@ class _GameScreenState extends ConsumerState<GameScreen>
         : watchedState;
     final today = ref.watch(todayDateProvider);
 
+    ref.listen<DateTime>(todayDateProvider, (previous, next) {
+      if (!widget.isDaily || previous == next) return;
+      setState(() {
+        _handledWin = false;
+        _ghostDemoActive = false;
+        _preparedVisit = false;
+      });
+      _pulseController.reset();
+      _scheduleSyncLevel();
+    });
+
     ref.listen<GameState>(gameProvider(level), (previous, next) {
       if (next.isWon && !(previous?.isWon ?? false)) {
         _onWin(level, next);

@@ -10,8 +10,16 @@ import '../models/level.dart';
 
 class TodayNotifier extends StateNotifier<DateTime>
     with WidgetsBindingObserver {
-  TodayNotifier() : super(calendarDate(DateTime.now())) {
+  TodayNotifier({DateTime? now}) : super(calendarDate(now ?? DateTime.now())) {
     WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnight();
+  }
+
+  void setToday(DateTime date) {
+    final today = calendarDate(date);
+    if (today != state) {
+      state = today;
+    }
     _scheduleMidnight();
   }
 

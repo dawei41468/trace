@@ -149,4 +149,123 @@ void main() {
     expect(find.text('Daily Puzzle'), findsOneWidget);
     expect(find.byType(GameScreen), findsOneWidget);
   });
+
+  testWidgets('daily win after midnight records the new date', (tester) async {
+    SharedPreferences.setMockInitialValues({'sound_enabled': false});
+    final shared = await SharedPreferences.getInstance();
+    const firstDaily = Level(
+      id: 0,
+      rows: 5,
+      cols: 5,
+      start: GridPos(0, 0),
+      blocked: [GridPos(2, 2)],
+    );
+    const secondDaily = Level(
+      id: 0,
+      rows: 5,
+      cols: 5,
+      start: GridPos(0, 0),
+      blocked: [GridPos(1, 1)],
+    );
+    final today = TodayNotifier(now: DateTime(2026, 12, 22));
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(shared),
+        todayDateProvider.overrideWith((ref) => today),
+        dailyLevelProvider.overrideWith((ref) async {
+          final date = ref.watch(todayDateProvider);
+          return date.day == 22 ? firstDaily : secondDaily;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const TraceApp()),
+    );
+    await pumpFrames(tester);
+
+    go(tester, '/daily');
+    await pumpFrames(tester);
+
+    final firstNotifier = container.read(gameProvider(firstDaily).notifier);
+    for (final cell in _dailyPath) {
+      firstNotifier.handleCell(cell);
+    }
+    await pumpFrames(tester);
+    expect(
+      container.read(progressProvider).isDailyComplete(DateTime(2026, 12, 22)),
+      isTrue,
+    );
+
+    today.setToday(DateTime(2026, 12, 23));
+    await pumpFrames(tester);
+    expect(find.text('0 / 24 cells'), findsOneWidget);
+
+    final secondNotifier = container.read(gameProvider(secondDaily).notifier);
+    for (final cell in _dailyPathAroundOneOne) {
+      secondNotifier.handleCell(cell);
+    }
+    await pumpFrames(tester);
+
+    expect(
+      container.read(progressProvider).isDailyComplete(DateTime(2026, 12, 23)),
+      isTrue,
+    );
+  });
 }
+
+// 5×5 path that skips the center cell.
+const _dailyPath = <GridPos>[
+  GridPos(0, 0),
+  GridPos(0, 1),
+  GridPos(0, 2),
+  GridPos(0, 3),
+  GridPos(0, 4),
+  GridPos(1, 4),
+  GridPos(2, 4),
+  GridPos(3, 4),
+  GridPos(4, 4),
+  GridPos(4, 3),
+  GridPos(4, 2),
+  GridPos(4, 1),
+  GridPos(4, 0),
+  GridPos(3, 0),
+  GridPos(3, 1),
+  GridPos(3, 2),
+  GridPos(3, 3),
+  GridPos(2, 3),
+  GridPos(1, 3),
+  GridPos(1, 2),
+  GridPos(1, 1),
+  GridPos(2, 1),
+  GridPos(2, 0),
+  GridPos(1, 0),
+];
+
+const _dailyPathAroundOneOne = <GridPos>[
+  GridPos(0, 0),
+  GridPos(0, 1),
+  GridPos(0, 2),
+  GridPos(0, 3),
+  GridPos(0, 4),
+  GridPos(1, 4),
+  GridPos(2, 4),
+  GridPos(3, 4),
+  GridPos(4, 4),
+  GridPos(4, 3),
+  GridPos(4, 2),
+  GridPos(4, 1),
+  GridPos(4, 0),
+  GridPos(3, 0),
+  GridPos(3, 1),
+  GridPos(3, 2),
+  GridPos(3, 3),
+  GridPos(2, 3),
+  GridPos(1, 3),
+  GridPos(1, 2),
+  GridPos(2, 2),
+  GridPos(2, 1),
+  GridPos(2, 0),
+  GridPos(1, 0),
+];
