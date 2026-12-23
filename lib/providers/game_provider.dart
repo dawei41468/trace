@@ -65,7 +65,6 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   void reset() {
-    if (state.isWon) return;
     state = GameState.initial(state.level);
   }
 
@@ -89,5 +88,5 @@ class GameNotifier extends StateNotifier<GameState> {
 
 final gameProvider =
     StateNotifierProvider.family<GameNotifier, GameState, Level>((ref, level) {
-  return GameNotifier(GameState.initial(level));
-});
+      return GameNotifier(GameState.initial(level));
+    });

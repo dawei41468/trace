@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/calendar.dart';
 import '../data/daily_puzzle.dart';
 import '../data/levels.dart';
 
 const _highestUnlockedKey = 'highest_unlocked_level';
 const _lastPlayedKey = 'last_played_level';
-const _soundEnabledKey = 'sound_enabled';
 const _tutorialDismissedKey = 'tutorial_dismissed';
 const _starsPrefix = 'stars_level_';
 const _dailyStarsPrefix = 'daily_stars_';
@@ -19,7 +19,6 @@ class ProgressState {
   const ProgressState({
     required this.highestUnlocked,
     required this.lastPlayed,
-    required this.soundEnabled,
     required this.tutorialDismissed,
     required this.levelStars,
     required this.dailyStarsByDate,
@@ -27,7 +26,6 @@ class ProgressState {
 
   final int highestUnlocked;
   final int lastPlayed;
-  final bool soundEnabled;
   final bool tutorialDismissed;
   final Map<int, int> levelStars;
   final Map<String, int> dailyStarsByDate;
@@ -39,20 +37,19 @@ class ProgressState {
   bool isDailyComplete(DateTime date) =>
       dailyStarsByDate.containsKey(dailyDateKey(date));
 
-  int dailyStarsFor(DateTime date) =>
-      dailyStarsByDate[dailyDateKey(date)] ?? 0;
+  int dailyStarsFor(DateTime date) => dailyStarsByDate[dailyDateKey(date)] ?? 0;
 
   /// Consecutive days with a completed daily puzzle, counting back from today
   /// (or from yesterday if today isn't done yet).
   int dailyStreak(DateTime today) {
     var streak = 0;
     var date = isDailyComplete(today)
-        ? today
-        : today.subtract(const Duration(days: 1));
+        ? calendarDate(today)
+        : previousCalendarDay(today);
 
     while (isDailyComplete(date)) {
       streak++;
-      date = date.subtract(const Duration(days: 1));
+      date = previousCalendarDay(date);
     }
     return streak;
   }
@@ -93,7 +90,6 @@ class ProgressNotifier extends StateNotifier<ProgressState> {
     return ProgressState(
       highestUnlocked: prefs.getInt(_highestUnlockedKey) ?? 1,
       lastPlayed: prefs.getInt(_lastPlayedKey) ?? 1,
-      soundEnabled: prefs.getBool(_soundEnabledKey) ?? true,
       tutorialDismissed: prefs.getBool(_tutorialDismissedKey) ?? false,
       levelStars: stars,
       dailyStarsByDate: dailyStars,
@@ -103,7 +99,6 @@ class ProgressNotifier extends StateNotifier<ProgressState> {
   ProgressState _copy({
     int? highestUnlocked,
     int? lastPlayed,
-    bool? soundEnabled,
     bool? tutorialDismissed,
     Map<int, int>? levelStars,
     Map<String, int>? dailyStarsByDate,
@@ -111,7 +106,6 @@ class ProgressNotifier extends StateNotifier<ProgressState> {
     return ProgressState(
       highestUnlocked: highestUnlocked ?? state.highestUnlocked,
       lastPlayed: lastPlayed ?? state.lastPlayed,
-      soundEnabled: soundEnabled ?? state.soundEnabled,
       tutorialDismissed: tutorialDismissed ?? state.tutorialDismissed,
       levelStars: levelStars ?? state.levelStars,
       dailyStarsByDate: dailyStarsByDate ?? state.dailyStarsByDate,
@@ -128,11 +122,6 @@ class ProgressNotifier extends StateNotifier<ProgressState> {
   Future<void> setLastPlayed(int levelId) async {
     state = _copy(lastPlayed: levelId);
     await _prefs.setInt(_lastPlayedKey, levelId);
-  }
-
-  Future<void> setSoundEnabled(bool enabled) async {
-    state = _copy(soundEnabled: enabled);
-    await _prefs.setBool(_soundEnabledKey, enabled);
   }
 
   Future<void> dismissTutorial() async {
@@ -182,7 +171,6 @@ class ProgressNotifier extends StateNotifier<ProgressState> {
     state = ProgressState(
       highestUnlocked: 1,
       lastPlayed: 1,
-      soundEnabled: state.soundEnabled,
       tutorialDismissed: false,
       levelStars: {},
       dailyStarsByDate: {},
@@ -190,8 +178,9 @@ class ProgressNotifier extends StateNotifier<ProgressState> {
   }
 }
 
-final progressProvider =
-    StateNotifierProvider<ProgressNotifier, ProgressState>((ref) {
-  final prefs = ref.watch(sharedPreferencesProvider);
-  return ProgressNotifier(prefs);
-});
+final progressProvider = StateNotifierProvider<ProgressNotifier, ProgressState>(
+  (ref) {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    return ProgressNotifier(prefs);
+  },
+);

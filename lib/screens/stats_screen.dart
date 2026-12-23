@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/levels.dart';
+import '../providers/daily_provider.dart';
 import '../providers/progress_provider.dart';
 import '../theme.dart';
 
@@ -16,7 +17,7 @@ class StatsScreen extends ConsumerWidget {
     final totalStars = progress.totalStars;
     final maxStars = kLevels.length * 3;
     final cleared = progress.clearedCount;
-    final streak = progress.dailyStreak(DateTime.now());
+    final streak = progress.dailyStreak(ref.watch(todayDateProvider));
     final bestDaily = progress.bestDailyStars;
 
     return Scaffold(
@@ -69,8 +70,8 @@ class StatsScreen extends ConsumerWidget {
             subtitle: bestDaily == 0
                 ? 'No daily puzzle completed yet'
                 : bestDaily == 3
-                    ? 'Perfect daily solve'
-                    : 'Beat it with a 3★ run',
+                ? 'Perfect daily solve'
+                : 'Beat it with a 3★ run',
           ),
         ],
       ),
@@ -140,10 +141,7 @@ class _StatCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: palette.muted,
-                  ),
+                  style: TextStyle(fontSize: 12, color: palette.muted),
                 ),
               ],
             ),

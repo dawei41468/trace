@@ -9,7 +9,10 @@ import '../theme.dart';
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
-  Future<void> _confirmResetProgress(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmResetProgress(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
     final palette = context.trace;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -48,7 +51,6 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(progressProvider);
     final settings = ref.watch(settingsProvider);
     final palette = context.trace;
 
@@ -76,10 +78,10 @@ class SettingsScreen extends ConsumerWidget {
           SwitchListTile(
             title: const Text('Sound effects'),
             subtitle: const Text('Tap, backtrack, and solve sounds'),
-            value: progress.soundEnabled,
+            value: settings.soundEnabled,
             activeThumbColor: palette.accent,
             onChanged: (enabled) {
-              ref.read(progressProvider.notifier).setSoundEnabled(enabled);
+              ref.read(settingsProvider.notifier).setSoundEnabled(enabled);
             },
           ),
           const Divider(height: 1),

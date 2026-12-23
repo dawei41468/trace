@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../data/ghost_demo_path.dart';
@@ -25,16 +27,17 @@ class _GhostDemoOverlayState extends State<GhostDemoOverlay>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2800),
-    )
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          widget.onFinished();
-        }
-      })
-      ..forward();
+    _controller =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 2800),
+          )
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.completed) {
+              widget.onFinished();
+            }
+          })
+          ..forward();
   }
 
   @override
@@ -56,34 +59,36 @@ class _GhostDemoOverlayState extends State<GhostDemoOverlay>
       builder: (context, child) {
         final progress = Curves.easeInOut.transform(_controller.value);
         final visibleCells = (progress * kLevel1GhostPath.length).ceil().clamp(
-              1,
-              kLevel1GhostPath.length,
-            );
+          1,
+          kLevel1GhostPath.length,
+        );
         final partial = kLevel1GhostPath.sublist(0, visibleCells);
         final fingerCell = kLevel1GhostPath[visibleCells - 1];
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final side = constraints.maxWidth;
+            final side = math.min(constraints.maxWidth, constraints.maxHeight);
             final cellW = side / widget.level.cols;
             final cellH = side / widget.level.rows;
 
             Offset centerFor(GridPos cell) => Offset(
-                  cell.col * cellW + cellW / 2,
-                  cell.row * cellH + cellH / 2,
-                );
+              cell.col * cellW + cellW / 2,
+              cell.row * cellH + cellH / 2,
+            );
 
             final points = partial.map(centerFor).toList();
             final finger = centerFor(fingerCell);
 
-            return IgnorePointer(
-              child: CustomPaint(
-                size: Size(side, side),
-                painter: _GhostPainter(
-                  palette: palette,
-                  points: points,
-                  finger: finger,
-                  cellSize: cellW,
+            return Center(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  size: Size(side, side),
+                  painter: _GhostPainter(
+                    palette: palette,
+                    points: points,
+                    finger: finger,
+                    cellSize: cellW,
+                  ),
                 ),
               ),
             );
