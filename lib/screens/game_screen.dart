@@ -223,6 +223,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
       await ref
           .read(progressProvider.notifier)
           .recordStars(level.id, gameState.starsEarned);
+      final nextId = level.id + 1;
+      if (nextId <= kLevels.length) {
+        await ref.read(progressProvider.notifier).unlockThrough(nextId);
+      }
     }
 
     await _pulseController.forward(from: 0);
@@ -231,13 +235,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final settings = ref.read(settingsProvider);
     if (settings.soundEnabled) {
       await _audioPlayer.play(AssetSource('sounds/solve.wav'));
-    }
-
-    if (widget.isDaily || level.id >= kLevels.length) return;
-
-    final nextId = level.id + 1;
-    if (nextId <= kLevels.length) {
-      await ref.read(progressProvider.notifier).unlockThrough(nextId);
     }
   }
 
@@ -282,7 +279,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final progress = ref.watch(progressProvider);
     final settings = ref.watch(settingsProvider);
     final palette = context.trace;
-    final gameState = ref.watch(gameProvider(level));
+    final watchedState = ref.watch(gameProvider(level));
+    final gameState = (!_preparedVisit && watchedState.isWon)
+        ? GameState.initial(level)
+        : watchedState;
     final today = ref.watch(todayDateProvider);
 
     ref.listen<GameState>(gameProvider(level), (previous, next) {
